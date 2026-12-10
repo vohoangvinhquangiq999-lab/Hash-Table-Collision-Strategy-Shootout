@@ -2,8 +2,9 @@
 
 Github: https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strategy-Shootout
 
+Add week1_report: https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strategy-Shootout/commit/4f233f26837c06630380eb17b665e243e08136cb
 
-
+Add trace_demo.c: https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strategy-Shootout/commit/1270ffb343e24bb78536943cbf0ccb48bf0f6863
 
 ## 1. Phát biểu lại bài toán
 
