@@ -2,7 +2,7 @@
 
 Github: https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strategy-Shootout
 
-add week2 report: 
+add week2 report: https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strategy-Shootout/blob/main/week2_report.md
 
 add hashtable.h: https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strategy-Shootout/commit/717e41809cf1ac77a17a81039a681c61229f6dff
 
