@@ -19,6 +19,10 @@ COMMITS: https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strat
 
 ## Tuần 2
 
+- **Công cụ:** Claude 
+- **Ngày:** 17/12/2026
+- **Prompt (tóm tắt):** Hỗ trợ thiết kế lõi, viết hashtable.h/.c, test_week1_trace.c, nhận xét tuần 1.
+- **Output (tóm tắt):** hashtable.h/.c, test_week1_trace.c, đối chiếu từng số với bảng tay tuần 1 và chỉ ra lỗi
 
 ## Tuần 3
 
