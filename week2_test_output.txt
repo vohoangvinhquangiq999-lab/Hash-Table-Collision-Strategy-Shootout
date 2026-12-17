@@ -1,0 +1,21 @@
+date (UTC): 2026-12-17T00:47:32Z
+compiler  : cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+system    : Linux 6.18.44-fc-v2771
+flags     : -std=c11 -O2 -Wall -Wextra -Wpedantic
+
+== test_week1_trace: m = 7, khoa 10,22,31,4,15,28 ==
+[PASS] 1. chaining: tai hien trace tuan 1             (59 kiem tra)
+[PASS] 2. linear probing: tai hien trace tuan 1       (59 kiem tra)
+[PASS] 3. double hashing: tai hien trace tuan 1       (44 kiem tra)
+[PASS] 4a. tombstone (linear): xoa 31, tim 4          (44 kiem tra)
+[PASS] 4b. tombstone (double): xoa 31, tim 15         (40 kiem tra)
+[PASS] 5. xoa SAI (EMPTY) lam hong tim kiem           (20 kiem tra)
+[PASS] 6. edge: bang rong                             (18 kiem tra)
+[PASS] 7. edge: 1 phan tu (khoa 0, m = 1)             (31 kiem tra)
+[PASS] 8. edge: toan khoa trung                       (336 kiem tra)
+[PASS] 9. edge: day bang / alpha > 1 / m khong nguyen to (97 kiem tra)
+[PASS] 10. adversarial: cung home slot                (40 kiem tra)
+[PASS] 11. ho universal: pham vi, tai lap, tu choi    (12 kiem tra)
+[PASS] 12. so voi oracle (27 lan chay ngau nhien)     (1625301 kiem tra)
+
+Tong: 1626101 kiem tra, 0 loi -> TAT CA PASS
