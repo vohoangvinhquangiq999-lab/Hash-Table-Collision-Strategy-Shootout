@@ -89,6 +89,13 @@ int  ht_delete(ht_table *t, ht_key k, size_t *cost);         /* 1 = da xoa, 0 = 
 
 double ht_load(const ht_table *t);                           /* alpha = n / m */
 
+/* [TUAN 3] Dung lai bang open addressing de LOAI HET tombstone (giu nguyen m, ham bam,
+ * tap khoa): cap phat mang moi, chen lai moi khoa dang OCCUPIED theo thu tu o cu.
+ * *cost (neu khac NULL) = tong so o da kiem tra khi chen lai, de tinh chi phi bao tri.
+ * Chaining: khong lam gi (khong co tombstone), tra ve 0.
+ * Tra ve 0 = OK ; -2 = het bo nho (bang cu van nguyen ven). */
+int    ht_rebuild(ht_table *t, size_t *cost);
+
 /* ----------------------- ho tro kiem thu / debug -------------------- */
 
 /* Chaining: chep toi da `cap` khoa cua bucket b (tu dau chuoi) vao out,
