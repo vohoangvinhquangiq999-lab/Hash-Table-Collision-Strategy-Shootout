@@ -1,350 +1,241 @@
-/* hashtable.c - cai dat loi cho 3 chien luoc (xem hashtable.h) */
+/* test_week3.c - unit test tuan 3 cho ht_rebuild (toi uu: don tombstone)
+ *
+ * Giu RIENG voi test_week1_trace.c de bang chung tuan 2 (1 626 101 kiem tra) khong doi.
+ * Build: make test3        Chay: ./test_week3   (exit code 0 neu tat ca PASS)
+ */
 #include "hashtable.h"
 
-#include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
-#define NO_SLOT ((size_t)-1)
+static int g_checks = 0, g_fail = 0, g_printed = 0;
 
-/* ===================== so nguyen to + sinh so ngau nhien ===================== */
+#define CHECK_EQ(actual, expected)                                                     \
+    do {                                                                               \
+        long long _a = (long long)(actual), _e = (long long)(expected);                \
+        g_checks++;                                                                    \
+        if (_a != _e) {                                                                \
+            g_fail++;                                                                  \
+            if (g_printed++ < 25)                                                      \
+                printf("    FAIL %s:%d: %s = %lld, ky vong %lld\n",                    \
+                       __FILE__, __LINE__, #actual, _a, _e);                           \
+        }                                                                              \
+    } while (0)
 
-static uint64_t splitmix64(uint64_t *state)
+static void run(const char *name, void (*fn)(void))
 {
-    uint64_t z = (*state += 0x9E3779B97F4A7C15ULL);
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-    return z ^ (z >> 31);
+    int before = g_fail, checks0 = g_checks;
+    fn();
+    printf("[%s] %-52s (%d kiem tra)\n", g_fail == before ? "PASS" : "FAIL", name, g_checks - checks0);
 }
 
-static int is_prime_u64(uint64_t x)
+/* ham bam cua vi du trace tay tuan 1 (m = 7) */
+static size_t tr_h1(const void *ctx, ht_key k, size_t m) { (void)ctx; return k % m; }
+static size_t tr_h2(const void *ctx, ht_key k, size_t m) { (void)ctx; return 1 + (k % (m - 1)); }
+static const ht_hashes TRACE = { tr_h1, tr_h2, NULL };
+
+#define M 7
+static const ht_key KEYS[6] = { 10, 22, 31, 4, 15, 28 };
+
+static void make_filled(ht_table *t, ht_strategy s)
 {
-    if (x < 2) return 0;
-    for (uint64_t d = 2; d * d <= x; d++)
-        if (x % d == 0) return 0;
-    return 1;
+    CHECK_EQ(ht_init(t, s, M, TRACE), 0);
+    for (int i = 0; i < 6; i++) CHECK_EQ(ht_insert(t, KEYS[i], NULL), HT_INSERTED);
 }
 
-static uint64_t next_prime_above(uint64_t x)
+static void expect_slots(const ht_table *t, const int exp[M])
 {
-    uint64_t c = x + 1;
-    while (!is_prime_u64(c)) c++;
-    return c;
-}
-
-/* ============================ ho universal =================================== */
-
-int ht_universal_init(ht_universal *u, uint64_t seed, uint32_t max_key, size_t m)
-{
-    if (max_key > 0x7FFFFFFEu || m == 0 || m > 0x7FFFFFFEu) return -1;
-    uint64_t lo = (max_key > m) ? (uint64_t)max_key : (uint64_t)m;
-    u->p = next_prime_above(lo);                 /* p > max(max_key, m), p <= 2^31 - 1 */
-
-    uint64_t st = seed;
-    u->a1 = 1 + splitmix64(&st) % (u->p - 1);    /* [1, p-1] */
-    u->b1 =     splitmix64(&st) %  u->p;         /* [0, p-1] */
-    u->a2 = 1 + splitmix64(&st) % (u->p - 1);
-    u->b2 =     splitmix64(&st) %  u->p;
-    return 0;
-}
-
-size_t ht_universal_h1(const void *ctx, ht_key k, size_t m)
-{
-    const ht_universal *u = ctx;
-    return (size_t)(((u->a1 * (uint64_t)k + u->b1) % u->p) % m);
-}
-
-size_t ht_universal_h2(const void *ctx, ht_key k, size_t m)
-{
-    const ht_universal *u = ctx;
-    return 1 + (size_t)(((u->a2 * (uint64_t)k + u->b2) % u->p) % (m - 1));
-}
-
-ht_hashes ht_universal_hashes(const ht_universal *u)
-{
-    ht_hashes h = { ht_universal_h1, ht_universal_h2, u };
-    return h;
-}
-
-/* ============================ khoi tao / huy ================================= */
-
-int ht_init(ht_table *t, ht_strategy s, size_t m, ht_hashes hf)
-{
-    memset(t, 0, sizeof *t);
-    if (m == 0 || !hf.h1) return -1;
-    if (s == HT_DOUBLE && (!hf.h2 || !is_prime_u64((uint64_t)m))) return -1;
-
-    t->strategy = s;
-    t->m  = m;
-    t->hf = hf;
-
-    if (s == HT_CHAINING) {
-        t->bucket = calloc(m, sizeof *t->bucket);        /* tat ca NULL = chuoi rong */
-        if (!t->bucket) { ht_destroy(t); return -2; }
-    } else {
-        t->key   = calloc(m, sizeof *t->key);
-        t->state = calloc(m, 1);                         /* 0 = HT_SLOT_EMPTY */
-        if (!t->key || !t->state) { ht_destroy(t); return -2; }
+    for (size_t s = 0; s < M; s++) {
+        ht_key k = 0;
+        ht_slot_state st = ht_slot_get(t, s, &k);
+        if (exp[s] == -1)      CHECK_EQ(st, HT_SLOT_EMPTY);
+        else if (exp[s] == -2) CHECK_EQ(st, HT_SLOT_DELETED);
+        else { CHECK_EQ(st, HT_SLOT_OCCUPIED); CHECK_EQ(k, exp[s]); }
     }
-    return 0;
 }
 
-void ht_destroy(ht_table *t)
+/* 1. linear: xoa 31 (tombstone o o 4), dung lai -> khoa 4 ve dung home slot 4 (1 probe) */
+static void t_rebuild_linear_trace(void)
 {
-    if (t->bucket) {
-        for (size_t b = 0; b < t->m; b++) {
-            ht_node *p = t->bucket[b];
-            while (p) { ht_node *nx = p->next; free(p); p = nx; }
-        }
+    ht_table t; make_filled(&t, HT_LINEAR);
+    size_t c = 0;
+    CHECK_EQ(ht_delete(&t, 31, NULL), 1);
+    CHECK_EQ(ht_search(&t, 4, &c), 1); CHECK_EQ(c, 2);          /* truoc: 4 nam o o 5, qua tombstone o 4 */
+    const int before[M] = { 28, 22, 15, 10, -2, 4, -1 };
+    expect_slots(&t, before);
+
+    size_t rc_cost = 0;
+    CHECK_EQ(ht_rebuild(&t, &rc_cost), 0);
+    /* chen lai theo thu tu o cu: 28->o0 (1 probe), 22->o1 (1), 15->o1 co 22 ->o2 (2),
+     * 10->o3 (1), 4->o4 (1) : tong 6 probe */
+    CHECK_EQ(rc_cost, 6);
+    const int after[M] = { 28, 22, 15, 10, 4, -1, -1 };
+    expect_slots(&t, after);
+    CHECK_EQ(t.n, 5); CHECK_EQ(t.n_deleted, 0);
+    CHECK_EQ(ht_search(&t, 4, &c), 1);  CHECK_EQ(c, 1);          /* sau: 1 probe (truoc: 2) */
+    CHECK_EQ(ht_search(&t, 31, &c), 0); CHECK_EQ(c, 3);          /* khong thay: o3 (10), o4 (4), o5 (EMPTY) */
+    CHECK_EQ(ht_check_invariants(&t), 0);
+    ht_destroy(&t);
+}
+
+/* 2. double: xoa 31 roi dung lai; moi khoa con lai van tim thay, bat bien dung */
+static void t_rebuild_double_trace(void)
+{
+    ht_table t; make_filled(&t, HT_DOUBLE);
+    CHECK_EQ(ht_delete(&t, 31, NULL), 1);
+    CHECK_EQ(t.n_deleted, 1);
+    CHECK_EQ(ht_rebuild(&t, NULL), 0);
+    CHECK_EQ(t.n, 5); CHECK_EQ(t.n_deleted, 0);
+    for (int i = 0; i < 6; i++) CHECK_EQ(ht_search(&t, KEYS[i], NULL), KEYS[i] != 31);
+    CHECK_EQ(ht_check_invariants(&t), 0);
+    ht_destroy(&t);
+}
+
+/* 3. chaining: khong co tombstone, khong lam gi */
+static void t_rebuild_chaining_noop(void)
+{
+    ht_table t; make_filled(&t, HT_CHAINING);
+    size_t cost = 99;
+    CHECK_EQ(ht_rebuild(&t, &cost), 0);
+    CHECK_EQ(cost, 0);
+    CHECK_EQ(t.n, 6);
+    for (int i = 0; i < 6; i++) CHECK_EQ(ht_search(&t, KEYS[i], NULL), 1);
+    CHECK_EQ(ht_check_invariants(&t), 0);
+    ht_destroy(&t);
+}
+
+/* 4. xoa het roi dung lai: khong con khoa, khong con tombstone, moi o EMPTY, chi phi 0 */
+static void t_rebuild_all_deleted(void)
+{
+    ht_strategy ss[2] = { HT_LINEAR, HT_DOUBLE };
+    for (int i = 0; i < 2; i++) {
+        ht_table t; make_filled(&t, ss[i]);
+        for (int j = 0; j < 6; j++) CHECK_EQ(ht_delete(&t, KEYS[j], NULL), 1);
+        CHECK_EQ(t.n, 0); CHECK_EQ(t.n_deleted, 6);
+        size_t cost = 99;
+        CHECK_EQ(ht_rebuild(&t, &cost), 0);
+        CHECK_EQ(cost, 0);
+        CHECK_EQ(t.n, 0); CHECK_EQ(t.n_deleted, 0);
+        for (size_t s = 0; s < M; s++) CHECK_EQ(ht_slot_get(&t, s, NULL), HT_SLOT_EMPTY);
+        CHECK_EQ(ht_check_invariants(&t), 0);
+        ht_destroy(&t);
     }
-    free(t->bucket);
-    free(t->key);
-    free(t->state);
-    memset(t, 0, sizeof *t);
 }
 
-double ht_load(const ht_table *t) { return (double)t->n / (double)t->m; }
-
-/* ============================ separate chaining ============================== */
-
-static ht_insert_result chain_insert(ht_table *t, ht_key k, size_t *cost)
+/* 5. bang day (alpha = 1) co 1 tombstone: dung lai -> con dung 1 o EMPTY, chen duoc 1 khoa moi */
+static void t_rebuild_full_with_tombstone(void)
 {
-    size_t b = t->hf.h1(t->hf.ctx, k, t->m);
-    size_t cmp = 0;
-
-    for (const ht_node *p = t->bucket[b]; p; p = p->next) {   /* kiem tra trung */
-        cmp++;
-        if (p->key == k) { if (cost) *cost = cmp; return HT_DUPLICATE; }
+    ht_strategy ss[2] = { HT_LINEAR, HT_DOUBLE };
+    for (int i = 0; i < 2; i++) {
+        ht_table t;
+        CHECK_EQ(ht_init(&t, ss[i], M, TRACE), 0);
+        for (ht_key k = 1; k <= M; k++) CHECK_EQ(ht_insert(&t, k * 7, NULL), HT_INSERTED);
+        CHECK_EQ(ht_delete(&t, 21, NULL), 1);
+        CHECK_EQ(ht_rebuild(&t, NULL), 0);
+        CHECK_EQ(t.n, M - 1); CHECK_EQ(t.n_deleted, 0);
+        size_t empties = 0;
+        for (size_t s = 0; s < M; s++) if (ht_slot_get(&t, s, NULL) == HT_SLOT_EMPTY) empties++;
+        CHECK_EQ(empties, 1);
+        CHECK_EQ(ht_insert(&t, 21, NULL), HT_INSERTED);
+        CHECK_EQ(ht_insert(&t, 77, NULL), HT_FULL);
+        CHECK_EQ(ht_check_invariants(&t), 0);
+        ht_destroy(&t);
     }
-    ht_node *nd = malloc(sizeof *nd);
-    if (cost) *cost = cmp;
-    if (!nd) return HT_NOMEM;
-    nd->key  = k;
-    nd->next = t->bucket[b];                                  /* chen vao DAU chuoi */
-    t->bucket[b] = nd;
-    t->n++;
-    return HT_INSERTED;
 }
 
-static int chain_search(const ht_table *t, ht_key k, size_t *cost)
+/* 6. dung lai hai lan lien tiep: cung bo khoa, tombstone van bang 0, bang khong doi cho */
+static void t_rebuild_idempotent(void)
 {
-    size_t cmp = 0;
-    for (const ht_node *p = t->bucket[t->hf.h1(t->hf.ctx, k, t->m)]; p; p = p->next) {
-        cmp++;
-        if (p->key == k) { if (cost) *cost = cmp; return 1; }
+    ht_table t; make_filled(&t, HT_LINEAR);
+    ht_delete(&t, 31, NULL);
+    ht_rebuild(&t, NULL);
+    int snap1[M], snap2[M];
+    for (size_t s = 0; s < M; s++) {
+        ht_key k = 0;
+        ht_slot_state st = ht_slot_get(&t, s, &k);
+        snap1[s] = (st == HT_SLOT_EMPTY) ? -1 : (int)k;
     }
-    if (cost) *cost = cmp;
-    return 0;
-}
-
-static int chain_delete(ht_table *t, ht_key k, size_t *cost)
-{
-    size_t cmp = 0;
-    ht_node **pp = &t->bucket[t->hf.h1(t->hf.ctx, k, t->m)];  /* con tro toi con tro */
-    while (*pp) {
-        cmp++;
-        if ((*pp)->key == k) {
-            ht_node *dead = *pp;
-            *pp = dead->next;                                  /* noi lien ket vong qua nut chet */
-            free(dead);
-            t->n--;
-            if (cost) *cost = cmp;
-            return 1;
-        }
-        pp = &(*pp)->next;
+    ht_rebuild(&t, NULL);
+    for (size_t s = 0; s < M; s++) {
+        ht_key k = 0;
+        ht_slot_state st = ht_slot_get(&t, s, &k);
+        snap2[s] = (st == HT_SLOT_EMPTY) ? -1 : (int)k;
+        CHECK_EQ(snap2[s], snap1[s]);
     }
-    if (cost) *cost = cmp;
-    return 0;
+    CHECK_EQ(t.n_deleted, 0);
+    ht_destroy(&t);
 }
 
-/* ============================== open addressing ============================== */
-
-/* Day probe: s_0 = h1(k), s_{i+1} = (s_i + step) mod m, voi
- *   linear : step = 1
- *   double : step = h2(k) in [1, m-1]
- * Vi m nguyen to (double) hoac step = 1 (linear), day s_0..s_{m-1} di qua DU m o khac nhau. */
-static size_t step_of(const ht_table *t, ht_key k)
+/* ---- 7. so voi oracle: chen/xoa/tim ngau nhien, xen ke ht_rebuild ---- */
+static uint64_t rng;
+static uint64_t rnd(void)
 {
-    return (t->strategy == HT_DOUBLE) ? t->hf.h2(t->hf.ctx, k, t->m) : 1;
+    rng ^= rng >> 12; rng ^= rng << 25; rng ^= rng >> 27;
+    return rng * 2685821657736338717ULL;
 }
 
-static size_t next_slot(size_t s, size_t step, size_t m)
+static void diff_run(ht_strategy s, uint32_t keyspace, uint64_t seed)
 {
-    s += step;                       /* s < m, step <= m  =>  s + step < 2m */
-    return (s >= m) ? s - m : s;
-}
+    const size_t m = 101;
+    ht_universal u;
+    ht_table t;
+    CHECK_EQ(ht_universal_init(&u, seed, keyspace - 1, m), 0);
+    CHECK_EQ(ht_init(&t, s, m, ht_universal_hashes(&u)), 0);
 
-/* Tim k. Tra ve 1 + *slot neu thay; 0 neu khong. *probes = so o da kiem tra.
- *
- * BAT BIEN (day probe khong bi dut): moi khoa k dang OCCUPIED o vi tri probe thu i*
- * thi cac o probe thu 0..i*-1 deu khac EMPTY (OCCUPIED hoac DELETED).
- * Vong lap: truoc lan lap i, cac o s_0..s_{i-1} deu khac EMPTY va khong chua k. */
-static int oa_find(const ht_table *t, ht_key k, size_t *slot, size_t *probes)
-{
-    size_t s = t->hf.h1(t->hf.ctx, k, t->m);
-    size_t step = step_of(t, k);
+    unsigned char present[256] = { 0 };
     size_t cnt = 0;
+    rng = (seed + 7) * 0x9E3779B97F4A7C15ULL | 1;
 
-    for (size_t i = 0; i < t->m; i++) {
-        cnt++;
-        if (t->state[s] == HT_SLOT_EMPTY) break;          /* day probe ket thuc: khong co */
-        if (t->state[s] == HT_SLOT_OCCUPIED && t->key[s] == k) {
-            if (slot) *slot = s;
-            *probes = cnt;
-            return 1;
+    for (int op = 0; op < 30000; op++) {
+        ht_key k = (ht_key)(rnd() % keyspace);
+        int r = (int)(rnd() % 100);
+        if (r < 40) {
+            ht_insert_result got = ht_insert(&t, k, NULL), want;
+            if (present[k])                         want = HT_DUPLICATE;
+            else if (s != HT_CHAINING && cnt == m)  want = HT_FULL;
+            else                                    want = HT_INSERTED;
+            CHECK_EQ(got, want);
+            if (got == HT_INSERTED) { present[k] = 1; cnt++; }
+        } else if (r < 75) {
+            int got = ht_delete(&t, k, NULL);
+            CHECK_EQ(got, present[k]);
+            if (got) { present[k] = 0; cnt--; }
+        } else if (r < 97) {
+            CHECK_EQ(ht_search(&t, k, NULL), present[k]);
+        } else {
+            CHECK_EQ(ht_rebuild(&t, NULL), 0);                   /* dung lai ngau nhien */
+            CHECK_EQ(t.n_deleted, 0);
+            CHECK_EQ(ht_check_invariants(&t), 0);
         }
-        s = next_slot(s, step, t->m);                      /* DELETED: di tiep, KHONG dung */
+        CHECK_EQ(t.n, cnt);
+        if (op % 500 == 0) CHECK_EQ(ht_check_invariants(&t), 0);
     }
-    *probes = cnt;
-    return 0;
+    for (uint32_t k = 0; k < keyspace; k++) CHECK_EQ(ht_search(&t, k, NULL), present[k]);
+    CHECK_EQ(ht_check_invariants(&t), 0);
+    ht_destroy(&t);
 }
 
-static void oa_place(ht_table *t, size_t s, ht_key k)
+static void t_rebuild_differential(void)
 {
-    if (t->state[s] == HT_SLOT_DELETED) t->n_deleted--;
-    t->state[s] = HT_SLOT_OCCUPIED;
-    t->key[s]   = k;
-    t->n++;
+    const ht_strategy ss[3] = { HT_CHAINING, HT_LINEAR, HT_DOUBLE };
+    const uint32_t spaces[3] = { 80, 120, 200 };
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            for (uint64_t seed = 1; seed <= 3; seed++)
+                diff_run(ss[i], spaces[j], seed);
 }
 
-static ht_insert_result oa_insert(ht_table *t, ht_key k, size_t *cost)
+int main(void)
 {
-    size_t s = t->hf.h1(t->hf.ctx, k, t->m);
-    size_t step = step_of(t, k);
-    size_t cnt = 0;
-    size_t first_del = NO_SLOT;                            /* tombstone dau tien gap tren day probe */
+    printf("== test_week3: ht_rebuild (don tombstone) ==\n");
+    run("1. rebuild linear: trace tuan 1, xoa 31",             t_rebuild_linear_trace);
+    run("2. rebuild double: trace tuan 1, xoa 31",             t_rebuild_double_trace);
+    run("3. rebuild chaining: khong lam gi",                   t_rebuild_chaining_noop);
+    run("4. rebuild khi da xoa het (chi phi 0)",               t_rebuild_all_deleted);
+    run("5. rebuild bang day co 1 tombstone",                  t_rebuild_full_with_tombstone);
+    run("6. rebuild hai lan lien tiep: bang khong doi",        t_rebuild_idempotent);
+    run("7. so voi oracle, xen ke rebuild (27 lan chay)",      t_rebuild_differential);
 
-    for (size_t i = 0; i < t->m; i++) {
-        cnt++;
-        if (t->state[s] == HT_SLOT_EMPTY) {                /* het day probe: k chua co */
-            oa_place(t, (first_del != NO_SLOT) ? first_del : s, k);
-            if (cost) *cost = cnt;
-            return HT_INSERTED;
-        }
-        if (t->state[s] == HT_SLOT_OCCUPIED && t->key[s] == k) {
-            if (cost) *cost = cnt;
-            return HT_DUPLICATE;                           /* phai quet DEN EMPTY roi moi chen */
-        }
-        if (t->state[s] == HT_SLOT_DELETED && first_del == NO_SLOT)
-            first_del = s;
-        s = next_slot(s, step, t->m);
-    }
-    if (cost) *cost = cnt;                                 /* da duyet het m o, khong gap EMPTY */
-    if (first_del != NO_SLOT) { oa_place(t, first_del, k); return HT_INSERTED; }
-    return HT_FULL;
-}
-
-static int oa_search(const ht_table *t, ht_key k, size_t *cost)
-{
-    size_t probes;
-    int found = oa_find(t, k, NULL, &probes);
-    if (cost) *cost = probes;
-    return found;
-}
-
-static int oa_delete(ht_table *t, ht_key k, size_t *cost)
-{
-    size_t s, probes;
-    int found = oa_find(t, k, &s, &probes);
-    if (cost) *cost = probes;
-    if (!found) return 0;
-    t->state[s] = HT_SLOT_DELETED;                         /* tombstone, KHONG phai EMPTY */
-    t->n--;
-    t->n_deleted++;
-    return 1;
-}
-
-/* ============================== giao dien chung ============================== */
-
-ht_insert_result ht_insert(ht_table *t, ht_key k, size_t *cost)
-{
-    return (t->strategy == HT_CHAINING) ? chain_insert(t, k, cost) : oa_insert(t, k, cost);
-}
-
-int ht_search(const ht_table *t, ht_key k, size_t *cost)
-{
-    return (t->strategy == HT_CHAINING) ? chain_search(t, k, cost) : oa_search(t, k, cost);
-}
-
-int ht_delete(ht_table *t, ht_key k, size_t *cost)
-{
-    return (t->strategy == HT_CHAINING) ? chain_delete(t, k, cost) : oa_delete(t, k, cost);
-}
-
-/* ============================ ho tro kiem thu ================================ */
-
-size_t ht_bucket_keys(const ht_table *t, size_t b, ht_key *out, size_t cap)
-{
-    size_t len = 0;
-    for (const ht_node *p = t->bucket[b]; p; p = p->next, len++)
-        if (len < cap) out[len] = p->key;
-    return len;
-}
-
-ht_slot_state ht_slot_get(const ht_table *t, size_t s, ht_key *key_out)
-{
-    if (t->state[s] == HT_SLOT_OCCUPIED && key_out) *key_out = t->key[s];
-    return (ht_slot_state)t->state[s];
-}
-
-int ht_check_invariants(const ht_table *t)
-{
-    size_t count = 0, tomb = 0;
-
-    if (t->strategy == HT_CHAINING) {
-        for (size_t b = 0; b < t->m; b++)
-            for (const ht_node *p = t->bucket[b]; p; p = p->next) {
-                count++;
-                if (t->hf.h1(t->hf.ctx, p->key, t->m) != b) return 5;
-                for (const ht_node *q = p->next; q; q = q->next)
-                    if (q->key == p->key) return 2;
-            }
-        return (count == t->n) ? 0 : 1;
-    }
-
-    for (size_t s = 0; s < t->m; s++) {
-        if (t->state[s] == HT_SLOT_DELETED) tomb++;
-        if (t->state[s] != HT_SLOT_OCCUPIED) continue;
-        count++;
-
-        ht_key k = t->key[s];
-        size_t cur = t->hf.h1(t->hf.ctx, k, t->m);
-        size_t step = step_of(t, k);
-        for (size_t i = 0; i < t->m && cur != s; i++) {
-            if (t->state[cur] == HT_SLOT_EMPTY) return 3;                   /* day probe bi dut */
-            if (t->state[cur] == HT_SLOT_OCCUPIED && t->key[cur] == k) return 2; /* trung khoa */
-            cur = next_slot(cur, step, t->m);
-        }
-        if (cur != s) return 3;                                             /* khong toi duoc o s */
-    }
-    if (count != t->n) return 1;
-    if (tomb != t->n_deleted) return 4;
-    return 0;
-}
-
-void ht_test_force_empty(ht_table *t, size_t slot)
-{
-    if (t->strategy == HT_CHAINING) return;
-    if (t->state[slot] == HT_SLOT_OCCUPIED) t->n--;
-    if (t->state[slot] == HT_SLOT_DELETED)  t->n_deleted--;
-    t->state[slot] = HT_SLOT_EMPTY;
-}
-
-void ht_print(const ht_table *t, FILE *out)
-{
-    if (t->strategy == HT_CHAINING) {
-        for (size_t b = 0; b < t->m; b++) {
-            fprintf(out, "  bucket %zu: ", b);
-            if (!t->bucket[b]) fprintf(out, "(rong)");
-            for (const ht_node *p = t->bucket[b]; p; p = p->next)
-                fprintf(out, "%u%s", (unsigned)p->key, p->next ? " -> " : "");
-            fprintf(out, "\n");
-        }
-        return;
-    }
-    for (size_t s = 0; s < t->m; s++) {
-        fprintf(out, "  slot %zu: ", s);
-        if (t->state[s] == HT_SLOT_EMPTY)        fprintf(out, "EMPTY\n");
-        else if (t->state[s] == HT_SLOT_DELETED) fprintf(out, "DELETED\n");
-        else                                     fprintf(out, "%u\n", (unsigned)t->key[s]);
-    }
+    printf("\nTong: %d kiem tra, %d loi -> %s\n", g_checks, g_fail, g_fail ? "THAT BAI" : "TAT CA PASS");
+    return g_fail ? 1 : 0;
 }
