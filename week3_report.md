@@ -146,7 +146,7 @@ Repo: https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strategy
 | 2 | `add bench.c` | https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strategy-Shootout/commit/52ebdb0b9b088e2c34af16de2d241f45c4cb9e9e |
 | 3 | `update Makefile` | https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strategy-Shootout/commit/51c5fba63edbdd8cf77901da5ebf6c0b8e1e4892 |
 | 4 | `testweek3` | https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strategy-Shootout/commit/87792ec2c123cde2ec88b3307279ee0a62833519 |
-| 5 | `add week3_report.md` | **[dán link]** |
+| 5 | `add week3_report.md` | https://github.com/vohoangvinhquangiq999-lab/Hash-Table-Collision-Strategy-Shootout/commit/f858505105b1e1d20e852e751b2886597a1dd446 |
 
 Commit theo đúng thứ tự em làm, mỗi bước một commit.
 
