@@ -1,7 +1,4 @@
-date (UTC): 2026-12-17T00:47:32Z
-compiler  : cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
-system    : Linux 6.18.44-fc-v2771
-flags     : -std=c11 -O2 -Wall -Wextra -Wpedantic
+
 
 == test_week1_trace: m = 7, khoa 10,22,31,4,15,28 ==
 [PASS] 1. chaining: tai hien trace tuan 1             (59 kiem tra)

@@ -1,0 +1,9 @@
+chen 10 lan 2 -> 2 probe (lan 1 chi 1 probe). Bang:
+  slot 0: EMPTY
+  slot 1: EMPTY
+  slot 2: EMPTY
+  slot 3: 10
+  slot 4: 10
+  slot 5: EMPTY
+  slot 6: EMPTY
+sau khi xoa 10 mot lan, search 10 -> VAN TIM THAY (ban sao 'ma')
